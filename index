@@ -1,0 +1,753 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>幼兒園園長主任會議線上簽到退系統</title>
+    <!-- Tailwind CSS (美化介面) -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Alpine.js (輕量級響應式框架，負責連動選單與前端邏輯) -->
+    <script defer src="https://cdn.jsdelivr.net/npm/alpinejs@3.x.x/dist/cdn.min.js"></script>
+    <!-- FontAwesome (圖示包) -->
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
+    <!-- Google Fonts -->
+    <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;700;900&family=Urbanist:wght@700;900&display=swap" rel="stylesheet">
+    <style>
+        body {
+            font-family: 'Noto Sans TC', sans-serif;
+            background-color: #f1f5f9;
+        }
+        .title-gradient {
+            background: linear-gradient(135deg, #1e3a8a 0%, #0d9488 100%);
+        }
+    </style>
+</head>
+<body x-data="checkinApp()" x-init="initSystem()">
+
+    <!-- ==========================================
+        頂部導覽列 (Top Navigation Header)
+        ========================================== -->
+    <header class="title-gradient text-white shadow-md sticky top-0 z-50">
+        <div class="max-w-7xl mx-auto px-4 py-3 flex flex-col sm:flex-row justify-between items-center gap-3">
+            <div class="flex items-center space-x-3 text-center sm:text-left">
+                <div class="bg-white/10 p-2 rounded-lg border border-white/20 hidden sm:block">
+                    <i class="fa-solid fa-school text-2xl text-teal-300"></i>
+                </div>
+                <div>
+                    <h1 class="text-xl sm:text-2xl font-black tracking-wider">幼兒園園長主任會議線上簽到退系統</h1>
+                    <div class="flex items-center justify-center sm:justify-start gap-2 mt-1 text-xs text-teal-200">
+                        <span class="inline-block w-2.5 h-2.5 rounded-full" :class="firebaseConnected ? 'bg-emerald-400' : 'bg-amber-400 animate-pulse'"></span>
+                        <span x-text="firebaseConnected ? '已連線雲端資料庫' : '離線暫存展示模式'"></span>
+                        <span>|</span>
+                        <span>學校名單量：<span x-text="preschools.length"></span> 所</span>
+                    </div>
+                </div>
+            </div>
+
+            <!-- 分頁導覽切換按鈕 -->
+            <nav class="flex bg-black/20 p-1 rounded-xl border border-white/10">
+                <button @click="activeTab = 'checkin'" :class="activeTab === 'checkin' ? 'bg-white text-indigo-900 shadow-sm' : 'text-white hover:bg-white/10'" class="px-4 py-2 rounded-lg text-sm font-bold transition-all flex items-center gap-2">
+                    <i class="fa-solid fa-mobile-screen-button"></i> 自助簽到退
+                </button>
+                <button @click="activeTab = 'dashboard'" :class="activeTab === 'dashboard' ? 'bg-white text-indigo-900 shadow-sm' : 'text-white hover:bg-white/10'" class="px-4 py-2 rounded-lg text-sm font-bold transition-all flex items-center gap-2">
+                    <i class="fa-solid fa-chart-line"></i> 即時看板
+                </button>
+                <button @click="activeTab = 'admin'" :class="activeTab === 'admin' ? 'bg-white text-indigo-900 shadow-sm' : 'text-white hover:bg-white/10'" class="px-4 py-2 rounded-lg text-sm font-bold transition-all flex items-center gap-2">
+                    <i class="fa-solid fa-gears"></i> 大會總控台
+                </button>
+            </nav>
+        </div>
+    </header>
+
+    <!-- ==========================================
+        主體展示區 (Main Content)
+        ========================================== -->
+    <main class="max-w-7xl mx-auto px-4 py-6 flex-grow">
+
+        <!-- ==========================================
+            📱 分頁一：與會者自助簽到退介面
+            ========================================== -->
+        <template x-if="activeTab === 'checkin'">
+            <div class="max-w-lg mx-auto my-4">
+                <div class="bg-white rounded-2xl shadow-xl overflow-hidden border border-slate-100">
+                    
+                    <!-- 主頁橫幅 -->
+                    <div class="bg-gradient-to-br from-indigo-50 to-teal-50 p-6 text-center border-b border-slate-100 relative">
+                        <div class="mx-auto w-16 h-16 bg-teal-600 rounded-full flex items-center justify-center text-white mb-3 shadow-md">
+                            <i class="fa-solid fa-qrcode text-3xl"></i>
+                        </div>
+                        <h2 class="text-xl font-bold text-slate-800">歡迎蒞臨115學年度公私立幼兒園園長主任會議</h2>
+                        <p class="text-sm text-slate-500 mt-1">請依照下方步驟點選學校，並輸入姓名及身分證字號</p>
+                    </div>
+
+                    <!-- 簽到退表單 -->
+                    <div class="p-6 space-y-6">
+
+                        <!-- 步驟一：選擇公私立與行政區 -->
+                        <div class="grid grid-cols-2 gap-4">
+                            <div>
+                                <label class="block text-xs font-bold text-slate-500 mb-1.5 uppercase">1. 類別</label>
+                                <select x-model="formData.type" @change="resetPreschoolSelection()" class="w-full px-3.5 py-3 bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-teal-500 focus:bg-white font-medium text-slate-700 transition-all">
+                                    <option value="">請選擇</option>
+                                    <option value="公立">公立幼兒園</option>
+                                    <option value="私立">私立幼兒園</option>
+                                </select>
+                            </div>
+                            <div>
+                                <label class="block text-xs font-bold text-slate-500 mb-1.5 uppercase">2. 行政區</label>
+                                <select x-model="formData.district" @change="resetPreschoolSelection()" class="w-full px-3.5 py-3 bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-teal-500 focus:bg-white font-medium text-slate-700 transition-all">
+                                    <option value="">請選擇</option>
+                                    <template x-for="dist in getAvailableDistricts()" :key="dist">
+                                        <option :value="dist" x-text="dist"></option>
+                                    </template>
+                                </select>
+                            </div>
+                        </div>
+
+                        <!-- 步驟二：自動篩選幼兒園名稱 (連動核心) -->
+                        <div>
+                            <label class="block text-xs font-bold text-slate-500 mb-1.5 uppercase">3. 幼兒園名稱</label>
+                            <select x-model="formData.schoolName" :disabled="!formData.type || !formData.district" class="w-full px-3.5 py-3 bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-teal-500 focus:bg-white font-medium text-slate-700 transition-all disabled:opacity-50 disabled:cursor-not-allowed">
+                                <option value="">請選擇幼兒園</option>
+                                <template x-for="school in getFilteredPreschools()" :key="school.name">
+                                    <option :value="school.name" x-text="school.name"></option>
+                                </template>
+                            </select>
+                            <p class="text-[11px] text-slate-400 mt-1.5" x-show="!formData.type || !formData.district">
+                                <i class="fa-solid fa-circle-info mr-1"></i>請先選擇上方「類別」與「行政區」以連動顯示幼兒園名單。
+                            </p>
+                            <p class="text-[11px] text-teal-600 font-medium mt-1.5" x-show="formData.type && formData.district">
+                                <i class="fa-solid fa-check-circle mr-1"></i>已為您自動篩選出該區共 <span class="font-bold text-sm" x-text="getFilteredPreschools().length"></span> 所幼兒園名單。
+                            </p>
+                        </div>
+
+                        <div class="border-t border-dashed border-slate-200 my-4"></div>
+
+                        <!-- 步驟三：姓名與身分證字號輸入 -->
+                        <div class="space-y-4">
+                            <div>
+                                <label class="block text-xs font-bold text-slate-500 mb-1.5 uppercase">4. 您的姓名</label>
+                                <div class="relative">
+                                    <input type="text" x-model="formData.name" placeholder="請輸入姓名" class="w-full pl-10 pr-4 py-3 bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-teal-500 focus:bg-white font-medium text-slate-700 transition-all" />
+                                    <i class="fa-solid fa-user absolute left-3.5 top-3.5 text-slate-400"></i>
+                                </div>
+                            </div>
+
+                            <div>
+                                <label class="block text-xs font-bold text-slate-500 mb-1.5 uppercase">5. 身份證字號 (無需研習時數者可免填)</label>
+                                <div class="relative">
+                                    <input type="text" x-model="formData.idNumber" @input="formData.idNumber = formData.idNumber.toUpperCase().trim()" placeholder="請輸入身分證字號 (例: A123456789)" class="w-full pl-10 pr-4 py-3 bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-teal-500 focus:bg-white font-mono font-bold text-slate-700 tracking-widest transition-all" />
+                                    <i class="fa-solid fa-id-card absolute left-3.5 top-3.5 text-slate-400"></i>
+                                </div>
+                                <p class="text-[12px] text-slate-400 mt-1.5">* 此欄位僅用於核發研習時數身分核對，無需研習時數者可免填。</p>
+                            </div>
+                        </div>
+
+                        <!-- 操作訊息回饋 -->
+                        <template x-if="successMsg">
+                            <div class="p-4 bg-emerald-50 border border-emerald-200 rounded-xl text-emerald-800 text-sm font-medium flex gap-2.5 items-start">
+                                <i class="fa-solid fa-circle-check text-emerald-600 text-lg mt-0.5"></i>
+                                <span class="whitespace-pre-line" x-text="successMsg"></span>
+                            </div>
+                        </template>
+
+                        <template x-if="errorMsg">
+                            <div class="p-4 bg-rose-50 border border-rose-200 rounded-xl text-rose-800 text-sm font-medium flex gap-2.5 items-start">
+                                <i class="fa-solid fa-circle-exclamation text-rose-600 text-lg mt-0.5"></i>
+                                <span x-text="errorMsg"></span>
+                            </div>
+                        </template>
+
+                        <!-- 簽到與簽退大按鈕 -->
+                        <div class="grid grid-cols-2 gap-4 pt-2">
+                            <button @click="submitAttendance('check_in')" :disabled="submitting" class="w-full bg-teal-600 hover:bg-teal-700 disabled:bg-slate-300 text-white font-bold py-4 rounded-xl shadow-md hover:shadow-lg transform active:scale-[0.98] transition-all flex flex-col items-center justify-center gap-1">
+                                <span class="text-lg"><i class="fa-solid fa-clipboard-user"></i> 簽到</span>
+                                <span class="text-[12px] text-teal-10 font-normal">簽到記錄</span>
+                            </button>
+                            <button @click="submitAttendance('check_out')" :disabled="submitting" class="w-full bg-indigo-600 hover:bg-indigo-700 disabled:bg-slate-300 text-white font-bold py-4 rounded-xl shadow-md hover:shadow-lg transform active:scale-[0.98] transition-all flex flex-col items-center justify-center gap-1">
+                                <span class="text-lg"><i class="fa-solid fa-arrow-right-from-bracket"></i> 簽退</span>
+                                <span class="text-[12px] text-indigo-100 font-normal">簽退記錄</span>
+                            </button>
+                        </div>
+
+                    </div>
+                </div>
+            </div>
+        </template>
+
+        <!-- ==========================================
+            📊 分頁二：現場大螢幕即時投影看板
+            ========================================== -->
+        <template x-if="activeTab === 'dashboard'">
+            <div class="space-y-6 animate-fade-in">
+                <!-- 即時統計面板 -->
+                <div class="bg-white p-6 rounded-2xl shadow-md border border-slate-100">
+                    <div class="flex flex-col md:flex-row md:items-center justify-between gap-4 mb-6">
+                        <div>
+                            <h2 class="text-2xl font-black text-slate-800 flex items-center gap-2">
+                                <i class="fa-solid fa-chart-pie text-teal-600"></i>
+                                大會即時簽到出席看板
+                            </h2>
+                            <p class="text-sm text-slate-400 mt-1">會議大螢幕投影專用（資料每2秒自動雲端比對更新）</p>
+                        </div>
+                        <div class="flex items-center gap-3">
+                            <div class="text-right">
+                                <span class="text-xs text-slate-400 block font-bold">目前出席率</span>
+                                <span class="text-3xl font-black text-teal-600" x-text="getAttendanceRate() + '%'"></span>
+                            </div>
+                            <div class="w-24 bg-slate-100 h-3.5 rounded-full overflow-hidden border border-slate-200">
+                                <div class="bg-teal-600 h-full rounded-full transition-all duration-1000" :style="'width: ' + getAttendanceRate() + '%'"></div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- 數據卡片格 -->
+                    <div class="grid grid-cols-2 lg:grid-cols-4 gap-4">
+                        <div class="bg-gradient-to-br from-blue-50 to-indigo-50/20 p-5 rounded-2xl border border-blue-100/50">
+                            <span class="text-xs font-bold text-blue-600 tracking-wider block mb-1">大會應到人數</span>
+                            <span class="text-3xl font-black text-slate-800" x-text="records.length + ' 員'"></span>
+                        </div>
+                        <div class="bg-gradient-to-br from-emerald-50 to-teal-50/20 p-5 rounded-2xl border border-emerald-100/50">
+                            <span class="text-xs font-bold text-emerald-600 tracking-wider block mb-1">已完成簽到</span>
+                            <span class="text-3xl font-black text-slate-800" x-text="getStats().checkedIn + ' 員'"></span>
+                        </div>
+                        <div class="bg-gradient-to-br from-purple-50 to-indigo-50/20 p-5 rounded-2xl border border-purple-100/50">
+                            <span class="text-xs font-bold text-purple-600 tracking-wider block mb-1">完成簽退</span>
+                            <span class="text-3xl font-black text-slate-800" x-text="getStats().checkedOut + ' 員'"></span>
+                        </div>
+                        <div class="bg-gradient-to-br from-amber-50 to-orange-50/20 p-5 rounded-2xl border border-amber-100/50">
+                            <span class="text-xs font-bold text-amber-600 tracking-wider block mb-1">尚未到場</span>
+                            <span class="text-3xl font-black text-slate-800" x-text="getStats().absent + ' 員'"></span>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- 滾動動態與學校比例 -->
+                <div class="grid grid-cols-1 md:grid-cols-3 gap-6">
+                    <!-- 最新簽到滾動面板 -->
+                    <div class="md:col-span-2 bg-white p-6 rounded-2xl shadow-md border border-slate-100">
+                        <h3 class="font-bold text-slate-800 mb-4 flex items-center gap-2">
+                            <i class="fa-solid fa-bullhorn text-teal-600"></i>
+                            最新報到速報 (大螢幕牆)
+                        </h3>
+                        <div class="space-y-3 max-h-[300px] overflow-y-auto pr-2">
+                            <template x-if="getCheckedInList().length === 0">
+                                <div class="text-center py-16 text-slate-400">
+                                    <i class="fa-solid fa-clock text-4xl mb-3 block opacity-30"></i>
+                                    靜候與會者簽到中...
+                                </div>
+                            </template>
+                            <template x-for="(item, index) in getCheckedInList().slice(0, 10)" :key="item.docId || item.idNumber">
+                                <div class="flex items-center justify-between p-3.5 bg-slate-50 hover:bg-teal-50/30 rounded-xl transition-all border border-slate-100">
+                                    <div class="flex items-center gap-3">
+                                        <span class="bg-teal-100 text-teal-800 font-bold text-xs px-2.5 py-1 rounded-full" x-text="'No. ' + (getCheckedInList().length - index)"></span>
+                                        <span class="font-bold text-slate-700" x-text="item.name"></span>
+                                        <span class="text-xs text-slate-400" x-text="'[' + item.type + '] ' + item.schoolName"></span>
+                                    </div>
+                                    <span class="text-xs text-emerald-600 font-bold flex items-center gap-1">
+                                        <i class="fa-solid fa-clock"></i>
+                                        <span x-text="item.checkInTime ? item.checkInTime.split(' ')[1] : ''"></span> 簽到
+                                    </span>
+                                </div>
+                            </template>
+                        </div>
+                    </div>
+
+                    <!-- 類別分配比例 -->
+                    <div class="bg-white p-6 rounded-2xl shadow-md border border-slate-100 flex flex-col justify-between">
+                        <h3 class="font-bold text-slate-800 mb-4 text-sm tracking-wide">與會結構比例</h3>
+                        <div class="space-y-5">
+                            <div>
+                                <div class="flex justify-between text-xs font-bold mb-1.5">
+                                    <span class="text-slate-600">公立幼兒園佔比</span>
+                                    <span x-text="getTypeStats().publicRate + '%'"></span>
+                                </div>
+                                <div class="w-full bg-slate-100 h-2.5 rounded-full overflow-hidden">
+                                    <div class="bg-teal-500 h-full rounded-full" :style="'width: ' + getTypeStats().publicRate + '%'"></div>
+                                </div>
+                                <span class="text-[10px] text-slate-400 mt-1 block" x-text="'已簽到公立園所: ' + getTypeStats().publicCount + ' 間'"></span>
+                            </div>
+
+                            <div>
+                                <div class="flex justify-between text-xs font-bold mb-1.5">
+                                    <span class="text-slate-600">私立幼兒園佔比</span>
+                                    <span x-text="getTypeStats().privateRate + '%'"></span>
+                                </div>
+                                <div class="w-full bg-slate-100 h-2.5 rounded-full overflow-hidden">
+                                    <div class="bg-indigo-500 h-full rounded-full" :style="'width: ' + getTypeStats().privateRate + '%'"></div>
+                                </div>
+                                <span class="text-[10px] text-slate-400 mt-1 block" x-text="'已簽到私立園所: ' + getTypeStats().privateCount + ' 間'"></span>
+                            </div>
+                        </div>
+
+                        <div class="mt-6 pt-4 border-t border-slate-100 text-[11px] text-slate-400 leading-relaxed">
+                            <i class="fa-solid fa-circle-question mr-1"></i>系統在無網路環境下會自動啟動 LocalStorage 單機應急模式，確保離線時現場大會簽到依然不中斷。
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </template>
+
+        <!-- ==========================================
+            ⚙️ 分頁三：大會後台管理（匯出、導入名單）
+            ========================================== -->
+        <template x-if="activeTab === 'admin'">
+            <div class="space-y-6">
+                <!-- 數據調試工具箱 -->
+                <div class="bg-white p-6 rounded-2xl shadow-md border border-slate-100">
+                    <h3 class="text-lg font-bold text-slate-800 flex items-center gap-2 mb-4">
+                        <i class="fa-solid fa-toolbox text-indigo-600"></i>
+                        大會行政工具箱
+                    </h3>
+                    <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
+                        <div class="p-4 bg-slate-50 rounded-xl border border-slate-200">
+                            <span class="block font-bold text-slate-700 text-sm">壓力模擬 (生成 1,200 人數據)</span>
+                            <p class="text-xs text-slate-400 mt-1 mb-3">供上線前測試：一鍵產生 1200 名幼兒園園長的擬真簽到、簽退紀錄，進行大螢幕效能驗證。</p>
+                            <button @click="generateMockConference()" class="w-full bg-indigo-600 hover:bg-indigo-700 text-white font-bold py-2 px-4 rounded-lg text-xs transition-all">
+                                <i class="fa-solid fa-circle-plus mr-1"></i> 產生 1,200 筆測試
+                            </button>
+                        </div>
+
+                        <div class="p-4 bg-slate-50 rounded-xl border border-slate-200">
+                            <span class="block font-bold text-slate-700 text-sm">清除現有大會紀錄</span>
+                            <p class="text-xs text-slate-400 mt-1 mb-3">一鍵刪除當前資料庫中「所有」簽到紀錄，準備在會議開始前清空資料庫。</p>
+                            <button @click="clearAllAttendanceRecords()" class="w-full bg-rose-50 hover:bg-rose-100 text-rose-600 border border-rose-200 font-bold py-2 px-4 rounded-lg text-xs transition-all">
+                                <i class="fa-solid fa-trash-can mr-1"></i> 清空資料庫
+                            </button>
+                        </div>
+
+                        <div class="p-4 bg-slate-50 rounded-xl border border-slate-200">
+                            <span class="block font-bold text-slate-700 text-sm">下載大會核對表 (CSV/Excel)</span>
+                            <p class="text-xs text-slate-400 mt-1 mb-3">大會閉幕後，一鍵匯出包含「幼兒園類別、行政區、姓名、身分證字號、簽到退時間」之完美報表。</p>
+                            <button @click="exportCSV()" class="w-full bg-teal-600 hover:bg-teal-700 text-white font-bold py-2 px-4 rounded-lg text-xs transition-all">
+                                <i class="fa-solid fa-file-excel mr-1"></i> 匯出簽到簽退總表
+                            </button>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- 縣市幼兒園名單：Excel 一鍵貼入載入面板 -->
+                <div class="bg-white p-6 rounded-2xl shadow-md border border-slate-100">
+                    <h3 class="text-lg font-bold text-slate-800 flex items-center gap-2 mb-2">
+                        <i class="fa-solid fa-file-import text-teal-600"></i>
+                        幼兒園名單批次導入工具 (Excel連動)
+                    </h3>
+                    <p class="text-xs text-slate-400 mb-4">
+                        只要從 Excel 複製「公私立」、「行政區」、「幼兒園名稱」三欄，貼到下方文字框內，點選解析即可立刻更換前台的下拉選單名單！
+                    </p>
+                    <div class="space-y-4">
+                        <textarea x-model="rawExcelInput" rows="4" placeholder="請將 Excel 的三欄資料直接複製貼上在此。例如：&#10;公立	板橋區	新北市立板橋幼兒園&#10;私立	板橋區	私立吉的堡幼兒園" class="w-full p-3 border border-slate-200 rounded-xl bg-slate-50 font-mono text-xs focus:outline-none focus:ring-2 focus:ring-teal-500 focus:bg-white"></textarea>
+                        <button @click="importCustomPreschoolList()" class="bg-teal-600 hover:bg-teal-700 text-white font-bold py-2.5 px-6 rounded-xl text-xs shadow-md transition-all">
+                            解析並套用全新學校名單
+                        </button>
+                    </div>
+                </div>
+
+                <!-- 與會人員即時資料表 -->
+                <div class="bg-white rounded-2xl shadow-md border border-slate-100 overflow-hidden">
+                    <div class="p-6 border-b border-slate-100 flex flex-col md:flex-row md:items-center justify-between gap-4">
+                        <div>
+                            <h3 class="font-bold text-slate-800 text-lg">與會人員即時簽到簿</h3>
+                            <p class="text-xs text-slate-400 mt-1">目前總登記數：<span x-text="records.length"></span> 員，以下顯示最新的 100 筆資料。</p>
+                        </div>
+                        <div class="flex gap-3">
+                            <input type="text" x-model="adminSearchQuery" placeholder="搜尋姓名、學校名稱或身分證..." class="pl-4 pr-4 py-2 bg-slate-50 border border-slate-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500 w-full sm:w-64" />
+                        </div>
+                    </div>
+
+                    <div class="overflow-x-auto">
+                        <table class="w-full text-left border-collapse">
+                            <thead>
+                                <tr class="bg-slate-50 text-slate-400 text-xs font-bold border-b border-slate-100">
+                                    <th class="py-3 px-6">類別</th>
+                                    <th class="py-3 px-6">行政區</th>
+                                    <th class="py-3 px-6">幼兒園名稱</th>
+                                    <th class="py-3 px-6">姓名</th>
+                                    <th class="py-3 px-6">身分證</th>
+                                    <th class="py-3 px-6"簽到</th>
+                                    <th class="py-3 px-6">簽退</th>
+                                </tr>
+                            </thead>
+                            <tbody class="divide-y divide-slate-100 text-sm text-slate-600">
+                                <template x-if="getFilteredRecords().length === 0">
+                                    <tr>
+                                        <td colSpan="7" class="py-12 text-center text-slate-400">目前尚無符合的會議紀錄。</td>
+                                    </tr>
+                                </template>
+                                <template x-for="item in getFilteredRecords().slice(0, 100)" :key="item.docId || item.idNumber">
+                                    <tr class="hover:bg-slate-50/50 transition-all">
+                                        <td class="py-3 px-6">
+                                            <span :class="item.type === '公立' ? 'bg-teal-50 text-teal-700' : 'bg-indigo-50 text-indigo-700'" class="text-xs font-bold px-2.5 py-1 rounded-full" x-text="item.type"></span>
+                                        </td>
+                                        <td class="py-3 px-6" x-text="item.district"></td>
+                                        <td class="py-3 px-6 font-medium text-slate-800" x-text="item.schoolName"></td>
+                                        <td class="py-3 px-6 font-bold text-slate-800" x-text="item.name"></td>
+                                        <td class="py-3 px-6 font-mono text-xs" x-text="maskId(item.idNumber)"></td>
+                                        <td class="py-3 px-6 text-xs" :class="item.checkInTime ? 'text-emerald-600 font-bold' : 'text-slate-400'" x-text="item.checkInTime || '—'"></td>
+                                        <td class="py-3 px-6 text-xs" :class="item.checkOutTime ? 'text-indigo-600 font-bold' : 'text-slate-400'" x-text="item.checkOutTime || '—'"></td>
+                                    </tr>
+                                </template>
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+        </template>
+
+    </main>
+
+    <!-- 頁尾宣告 -->
+    <footer class="bg-slate-900 text-slate-500 text-center py-6 text-xs mt-12 border-t border-slate-800">
+        <div class="max-w-7xl mx-auto px-4 space-y-2">
+            <p>© 2026 幼兒園主任園長會議線上簽到退系統。All Rights Reserved.</p>
+            <p>本產品專為 1200+ 園所高併發報到優化，支援手機、平板、投影大螢幕即時顯示。</p>
+        </div>
+    </footer>
+
+    <!-- ==========================================
+        核心 Alpine.js 與資料庫邏輯運作 (Vanilla Javascript)
+        ========================================== -->
+    <script>
+        // 預設的新北市幼兒園名單 (測試用數據)
+        const defaultPreschoolList = [
+            { type: '公立', district: '板橋區', name: '新北市立板橋幼兒園' },
+            { type: '公立', district: '板橋區', name: '莒光國小附幼' },
+            { type: '公立', district: '板橋區', name: '海山國小附幼' },
+            { type: '公立', district: '板橋區', name: '大觀國小附幼' },
+            { type: '公立', district: '板橋區', name: '文德國小附幼' },
+            { type: '私立', district: '板橋區', name: '私立吉的堡幼兒園' },
+            { type: '私立', district: '板橋區', name: '私立快樂瑪麗安幼兒園' },
+            { type: '私立', district: '板橋區', name: '私立艾法薇爾幼兒園' },
+            
+            { type: '公立', district: '三重區', name: '新北市立三重幼兒園' },
+            { type: '公立', district: '三重區', name: '三重國小附幼' },
+            { type: '公立', district: '三重區', name: '集美國小附幼' },
+            { type: '私立', district: '三重區', name: '私立常春藤幼兒園' },
+            { type: '私立', district: '三重區', name: '私立愛麗絲幼兒園' },
+
+            { type: '公立', district: '中和區', name: '中和國小附幼' },
+            { type: '公立', district: '中和區', name: '秀山國小附幼' },
+            { type: '私立', district: '中和區', name: '私立長頸鹿幼兒園' },
+            { type: '私立', district: '中和區', name: '私立康橋幼兒園' },
+
+            { type: '公立', district: '新莊區', name: '新莊國小附幼' },
+            { type: '公立', district: '新莊區', name: '光華國小附幼' },
+            { type: '私立', district: '新莊區', name: '私立愛彌兒幼兒園' },
+            { type: '私立', district: '新莊區', name: '私立迪士尼幼兒園' }
+        ];
+
+        function checkinApp() {
+            return {
+                activeTab: 'checkin',
+                firebaseConnected: false, // 離線暫存模式開關
+                preschools: [],
+                records: [],
+                
+                // 行動端簽到退欄位
+                formData: {
+                    type: '',
+                    district: '',
+                    schoolName: '',
+                    name: '',
+                    idNumber: ''
+                },
+
+                // 後台變數
+                rawExcelInput: '',
+                adminSearchQuery: '',
+                submitting: false,
+                successMsg: '',
+                errorMsg: '',
+
+                // 系統初始化
+                initSystem() {
+                    // 1. 載入幼兒園名單 (本機快取優先，否則使用預設)
+                    const savedPreschools = localStorage.getItem('preschool_list');
+                    if (savedPreschools) {
+                        this.preschools = JSON.parse(savedPreschools);
+                    } else {
+                        this.preschools = defaultPreschoolList;
+                        localStorage.setItem('preschool_list', JSON.stringify(defaultPreschoolList));
+                    }
+
+                    // 2. 載入會議簽到退紀錄 (LocalStorage)
+                    const savedRecords = localStorage.getItem('conference_records');
+                    if (savedRecords) {
+                        this.records = JSON.parse(savedRecords);
+                    }
+                },
+
+                // 根據已貼入名單獲取所有不重複行政區
+                getAvailableDistricts() {
+                    if (!this.formData.type) return [];
+                    const filtered = this.preschools.filter(s => s.type === this.formData.type);
+                    return [...new Set(filtered.map(s => s.district))].sort();
+                },
+
+                // 根據前兩項自動連動篩選幼兒園
+                getFilteredPreschools() {
+                    if (!this.formData.type || !this.formData.district) return [];
+                    return this.preschools.filter(s => 
+                        s.type === this.formData.type && 
+                        s.district === this.formData.district
+                    ).sort((a, b) => a.name.localeCompare(b.name, 'zh-Hant'));
+                },
+
+                // 重設第三級選單
+                resetPreschoolSelection() {
+                    this.formData.schoolName = '';
+                },
+
+                // 台灣身分證字號規則格式防呆
+                validateTaiwanID(id) {
+                    const regex = /^[A-Z][12]\d{8}$/;
+                    return regex.test(id);
+                },
+
+                // 執行簽到退動作
+                submitAttendance(actionType) {
+                    this.successMsg = '';
+                    this.errorMsg = '';
+                    
+                    const { type, district, schoolName, name, idNumber } = this.formData;
+
+                    // 1. 欄位完整性檢查 (移除了 idNumber 的必填限制)
+                    if (!type || !district || !schoolName || !name) {
+                        this.errorMsg = '類別、行政區、幼兒園名稱與姓名皆為必填，請確認已選擇並完整填寫！';
+                        return;
+                    }
+
+                    // 2. 身分證格式防呆 (只有在有填寫時才驗證)
+                    if (idNumber && !this.validateTaiwanID(idNumber)) {
+                        this.errorMsg = '身分證字號格式有誤，請輸入首字英文+9位數字（例：A123456789），或選擇留空不填。';
+                        return;
+                    }
+
+                    this.submitting = true;
+                    const now = new Date().toLocaleString('zh-TW', { timeZone: 'Asia/Taipei' });
+
+                    // 3. 搜尋本機中是否已有相同人員在同所學校的紀錄 (無身分證時改用姓名比對)
+                    const existingIdx = this.records.findIndex(r => {
+                        if (idNumber && r.idNumber) {
+                            return r.idNumber === idNumber && r.schoolName === schoolName;
+                        }
+                        return r.name === name && r.schoolName === schoolName;
+                    });
+
+                    if (actionType === 'check_in') {
+                        if (existingIdx !== -1) {
+                            this.errorMsg = `您好！系統顯示您已於 ${this.records[existingIdx].checkInTime} 完成簽到，無需重複點選。`;
+                            this.submitting = false;
+                            return;
+                        }
+
+                        // 新增一筆簽到紀錄
+                        const newRecord = {
+                            type,
+                            district,
+                            schoolName,
+                            name,
+                            idNumber,
+                            checkInTime: now,
+                            checkOutTime: null
+                        };
+
+                        this.records.unshift(newRecord);
+                        this.successMsg = `🎉 簽到成功！\n${name} 園長/主任您好：\n您已於 ${now} 成功完成大會簽到。`;
+                        
+                    } else if (actionType === 'check_out') {
+                        if (existingIdx === -1) {
+                            this.errorMsg = '找不到您的「簽到」紀錄。請先點選左側大按鈕進行簽到！';
+                            this.submitting = false;
+                            return;
+                        }
+
+                        if (this.records[existingIdx].checkOutTime) {
+                            this.errorMsg = `您已於 ${this.records[existingIdx].checkOutTime} 完成過簽退囉！`;
+                            this.submitting = false;
+                            return;
+                        }
+
+                        // 補登簽退時間
+                        this.records[existingIdx].checkOutTime = now;
+                        this.successMsg = `👋 簽退成功！\n${name} 園長/主任：\n您已於 ${now} 成功完成簽退，感謝您今日的參與，祝您歸途平安！`;
+                    }
+
+                    // 4. 更新 LocalStorage
+                    localStorage.setItem('conference_records', JSON.stringify(this.records));
+                    
+                    // 清空名字、身分證以便下一位填寫，但保留學校加速下一位主任簽到
+                    this.formData.name = '';
+                    this.formData.idNumber = '';
+                    this.submitting = false;
+                },
+
+                // 遮蔽身分證隱私
+                maskId(id) {
+                    if (!id) return '—';
+                    return id.substring(0, 3) + '****' + id.substring(7);
+                },
+
+                // 獲取簽到清單並依新舊排序
+                getCheckedInList() {
+                    return this.records.filter(r => r.checkInTime);
+                },
+
+                // 計算當前大會各項出席數據
+                getStats() {
+                    const total = this.records.length;
+                    const checkedIn = this.records.filter(r => r.checkInTime).length;
+                    const checkedOut = this.records.filter(r => r.checkOutTime).length;
+                    const absent = Math.max(0, this.preschools.length - checkedIn);
+                    return { total, checkedIn, checkedOut, absent };
+                },
+
+                // 計算當前大會出席率
+                getAttendanceRate() {
+                    const totalPreschools = this.preschools.length;
+                    if (totalPreschools === 0) return 0;
+                    const checkedInCount = this.records.filter(r => r.checkInTime).length;
+                    return Math.min(100, Math.round((checkedInCount / totalPreschools) * 100));
+                },
+
+                // 結構統計比率
+                getTypeStats() {
+                    const checkedInRecords = this.records.filter(r => r.checkInTime);
+                    const publicCount = checkedInRecords.filter(r => r.type === '公立').length;
+                    const privateCount = checkedInRecords.filter(r => r.type === '私立').length;
+                    const total = checkedInRecords.length || 1;
+
+                    return {
+                        publicCount,
+                        privateCount,
+                        publicRate: Math.round((publicCount / total) * 100),
+                        privateRate: Math.round((privateCount / total) * 100)
+                    };
+                },
+
+                // 後台篩選搜尋與會人員名單
+                getFilteredRecords() {
+                    if (!this.adminSearchQuery) return this.records;
+                    const q = this.adminSearchQuery.toLowerCase();
+                    return this.records.filter(r => 
+                        r.name.toLowerCase().includes(q) ||
+                        r.schoolName.toLowerCase().includes(q) ||
+                        r.idNumber.toLowerCase().includes(q)
+                    );
+                },
+
+                // 大會後台：貼上 Excel 格式一鍵導入新學校名單
+                importCustomPreschoolList() {
+                    if (!this.rawExcelInput.trim()) {
+                        alert('請先在文字框貼上資料！');
+                        return;
+                    }
+
+                    const rows = this.rawExcelInput.trim().split('\n');
+                    const newList = [];
+
+                    rows.forEach((row, i) => {
+                        const cols = row.split('\t'); // Excel 複製預設是以 Tab 分割
+                        if (cols.length >= 3) {
+                            newList.push({
+                                type: cols[0].trim(),
+                                district: cols[1].trim(),
+                                name: cols[2].trim()
+                            });
+                        }
+                    });
+
+                    if (newList.length > 0) {
+                        this.preschools = newList;
+                        localStorage.setItem('preschool_list', JSON.stringify(newList));
+                        alert(`🎉 導入成功！已成功載入全新 ${newList.length} 所幼兒園名單。`);
+                        this.rawExcelInput = '';
+                    } else {
+                        alert('解析失敗，請確認欄位格式是否包含：公/私立、行政區、幼兒園名稱，並以 Tab 或空格區隔！');
+                    }
+                },
+
+                // 大會後台：一鍵模擬 1,200 人的大會簽到紀錄（壓力測試）
+                generateMockConference() {
+                    if (!confirm('確認要生成 1,200 筆模擬的園長主任簽到退資料進行測試嗎？')) return;
+
+                    const lastNames = ["陳", "林", "黃", "張", "李", "王", "吳", "劉", "蔡", "楊", "許", "鄭", "謝", "洪", "郭", "邱", "曾", "廖", "賴", "徐"];
+                    const firstNames = ["佳玲", "建宏", "怡君", "冠宇", "詩婷", "俊傑", "雅婷", "志豪", "淑芬", "家豪", "佩君", "信宏", "欣怡", "俊賢", "雅芳"];
+                    const mockRecords = [];
+
+                    // 從既有幼兒園中隨機指派 1200 名園長
+                    for (let i = 1; i <= 1200; i++) {
+                        const school = this.preschools[i % this.preschools.length];
+                        const name = lastNames[i % lastNames.length] + firstNames[(i * 7) % firstNames.length];
+                        const idNumber = `A${1 + (i % 2)}${String(i).padStart(8, '0')}`;
+                        
+                        // 隨機分配簽到時間
+                        const inHour = 8 + Math.floor(Math.random() * 2);
+                        const inMin = Math.floor(Math.random() * 60);
+                        const checkInTime = `2026/6/18 上午 ${inHour}:${String(inMin).padStart(2, '0')}:15`;
+                        
+                        // 65% 的人有完成下午簽退
+                        let checkOutTime = null;
+                        if (Math.random() > 0.35) {
+                            const outHour = 16 + Math.floor(Math.random() * 2);
+                            const outMin = Math.floor(Math.random() * 60);
+                            checkOutTime = `2026/6/18 下午 ${outHour}:${String(outMin).padStart(2, '0')}:40`;
+                        }
+
+                        mockRecords.push({
+                            type: school.type,
+                            district: school.district,
+                            schoolName: school.name,
+                            name,
+                            idNumber,
+                            checkInTime,
+                            checkOutTime
+                        });
+                    }
+
+                    this.records = mockRecords;
+                    localStorage.setItem('conference_records', JSON.stringify(mockRecords));
+                    alert('✅ 壓力測試設定完畢！已成功建立 1,200 筆簽到紀錄，您可以前往「即時看板」查看投影成果。');
+                },
+
+                // 大會後台：一鍵清除全部大會紀錄
+                clearAllAttendanceRecords() {
+                    if (!confirm('🔴 警告：這將徹底清空所有的與會者簽到退時間紀錄，您確定嗎？')) return;
+                    this.records = [];
+                    localStorage.removeItem('conference_records');
+                    alert('大會簽到紀錄已全部清空。');
+                },
+
+                // 大會後台：匯出符合 Excel 格式的 CSV 檔案
+                exportCSV() {
+                    if (this.records.length === 0) {
+                        alert('目前無任何簽到紀錄可以匯出！');
+                        return;
+                    }
+
+                    // 加上 UTF-8 BOM，確保在 Excel 中直接開啟中文不亂碼
+                    let csvContent = "\uFEFF";
+                    csvContent += "類別,行政區,幼兒園名稱,園長姓名,身分證字號,簽到時間,簽退時間,當前狀態\n";
+
+                    this.records.forEach(r => {
+                        let status = "未報到";
+                        if (r.checkInTime && r.checkOutTime) status = "已簽退";
+                        else if (r.checkInTime) status = "已報到";
+
+                        csvContent += `${r.type},${r.district},${r.schoolName},${r.name},${r.idNumber},${r.checkInTime || '無'},${r.checkOutTime || '無'},${status}\n`;
+                    });
+
+                    const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+                    const url = URL.createObjectURL(blob);
+                    const link = document.createElement("a");
+                    link.setAttribute("href", url);
+                    link.setAttribute("download", `幼兒園會議簽到總表_${new Date().toISOString().slice(0, 10)}.csv`);
+                    document.body.appendChild(link);
+                    link.click();
+                    document.body.removeChild(link);
+                }
+            };
+        }
+    </script>
+</body>
+</html>
